@@ -3,45 +3,49 @@
 int cursor_row = 0;
 int cursor_col = 0;
 
+// NEW: We restrict the terminal to rows 0-23. Row 24 is reserved for the OS Taskbar!
+#define WORKSPACE_ROWS 24 
+
 void clear_screen() {
     char* video_memory = (char*) VIDEO_ADDRESS;
-    int screen_size = MAX_COLS * MAX_ROWS;
 
-    for (int i = 0; i < screen_size; i++) {
+    // 1. Clear the main terminal workspace (Black background)
+    for (int i = 0; i < MAX_COLS * WORKSPACE_ROWS; i++) {
         video_memory[i * 2] = ' ';                
         video_memory[i * 2 + 1] = WHITE_ON_BLACK; 
     }
+    
+    // 2. Draw a solid Blue Taskbar at the bottom (Row 24)
+    for (int i = MAX_COLS * WORKSPACE_ROWS; i < MAX_COLS * MAX_ROWS; i++) {
+        video_memory[i * 2] = ' ';                
+        video_memory[i * 2 + 1] = 0x1F; // White text, Blue background
+    }
+    
     cursor_row = 0;
     cursor_col = 0;
 }
 
-// --- NEW SCROLL FUNCTION ---
 void scroll() {
     char* video_memory = (char*) VIDEO_ADDRESS;
     
-    // 1. Move everything up one row
-    for (int i = 1; i < MAX_ROWS; i++) {
-        // Calculate the memory offset for the current row and the row above it
-        int current_row_offset = i * MAX_COLS * 2;
-        int previous_row_offset = (i - 1) * MAX_COLS * 2;
-        
-        // Copy the entire row of bytes (each column has 2 bytes: char + color)
+    // Move everything up, but ONLY inside the workspace. The Taskbar is safe!
+    for (int i = 1; i < WORKSPACE_ROWS; i++) {
+        int current_offset = i * MAX_COLS * 2;
+        int prev_offset = (i - 1) * MAX_COLS * 2;
         for (int j = 0; j < MAX_COLS * 2; j++) {
-            video_memory[previous_row_offset + j] = video_memory[current_row_offset + j];
+            video_memory[prev_offset + j] = video_memory[current_offset + j];
         }
     }
     
-    // 2. Clear out the very last row (Row 24)
-    int last_row_offset = (MAX_ROWS - 1) * MAX_COLS * 2;
+    // Blank out the last workspace row (Row 23)
+    int last_row_offset = (WORKSPACE_ROWS - 1) * MAX_COLS * 2;
     for (int j = 0; j < MAX_COLS * 2; j += 2) {
         video_memory[last_row_offset + j] = ' ';
         video_memory[last_row_offset + j + 1] = WHITE_ON_BLACK;
     }
     
-    // 3. Move the cursor back up to the blank line so we can keep typing
-    cursor_row = MAX_ROWS - 1;
+    cursor_row = WORKSPACE_ROWS - 1;
 }
-// ---------------------------
 
 void print(char* message) {
     char* video_memory = (char*) VIDEO_ADDRESS;
@@ -63,19 +67,26 @@ void print(char* message) {
             cursor_row++;
         }
         
-        // --- NEW CHECK: IF WE HIT THE BOTTOM, SCROLL! ---
-        if (cursor_row >= MAX_ROWS) {
+        // Check if we hit the bottom of the WORKSPACE, not the whole screen!
+        if (cursor_row >= WORKSPACE_ROWS) {
             scroll();
         }
-        
         i++;
     }
 }
 
 void print_char(char character) {
-    // We package the single character into a tiny string so our existing code can read it
-    char str[2];
-    str[0] = character;
-    str[1] = '\0';
+    if (character == '\b') {
+        if (cursor_col > 0) {
+            cursor_col--; 
+        } 
+        char* video_memory = (char*) VIDEO_ADDRESS;
+        int offset = (cursor_row * MAX_COLS + cursor_col) * 2;
+        video_memory[offset] = ' ';
+        video_memory[offset + 1] = WHITE_ON_BLACK;
+        return;
+    }
+
+    char str[2] = {character, '\0'};
     print(str);
 }
